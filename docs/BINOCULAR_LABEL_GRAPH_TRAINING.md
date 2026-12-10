@@ -71,6 +71,6 @@ From this local Windows workspace:
 
 ## Deployment Protection
 
-The deployed app still uses `utils/model.py` and the legacy eight binary
-classifiers unless a future promotion step explicitly changes it. These
-research checkpoints are not loaded by the app automatically.
+The deployed v2 API uses `utils/model.py` with one merged-image, eight-label
+Swin checkpoint. Dual-branch binocular research checkpoints are not compatible
+with that input contract and are not promoted automatically. Training stays offline.

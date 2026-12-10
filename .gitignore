@@ -56,3 +56,20 @@ Thumbs.db
 # Streamlit cache
 # ==========================
 .streamlit/secrets.toml
+
+# v2 local runtimes and private application state
+.node/
+node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+artifacts/runtime/
+.pytest_cache/
+.coverage
+*.db
+*.db-shm
+*.db-wal
+
+# Regenerable lint caches and offline evaluation plots
+.ruff_cache/
+artifacts/figs/

@@ -2,58 +2,55 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sys
-
-from PIL import Image
-
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from utils.model import LABELS, generate_cam, predict_scores
+from backend.app.config import Settings  # noqa: E402
+from backend.app.services.inference import InferenceService  # noqa: E402
 
 
-def merge_pair(left_path: Path, right_path: Path) -> Image.Image:
-    left = Image.open(left_path).convert("RGB")
-    right = Image.open(right_path).convert("RGB")
-    height = max(left.height, right.height)
-    merged = Image.new("RGB", (left.width + right.width, height), "black")
-    merged.paste(left, (0, 0))
-    merged.paste(right, (left.width, 0))
-    return merged
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Run a local RetinaScope inference smoke test.")
-    parser.add_argument("--left", type=Path, default=ROOT / "test" / "images" / "0_left.jpg")
-    parser.add_argument("--right", type=Path, default=ROOT / "test" / "images" / "0_right.jpg")
-    parser.add_argument("--models-dir", type=Path, default=ROOT / "artifacts" / "models")
-    parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
-    args = parser.parse_args()
-
-    image = merge_pair(args.left, args.right)
-    prediction = predict_scores(image, args.models_dir, device=args.device)
-    top_index = int(prediction.probs.argmax())
-    top_label = LABELS[top_index]
-    cam = generate_cam(image, top_label, args.models_dir, device=args.device)
-    print(
-        json.dumps(
-            {
-                "device": prediction.device,
-                "model_version": prediction.model_version,
-                "tta_enabled": prediction.tta_enabled,
-                "top_label": top_label,
-                "top_probability": round(float(prediction.probs[top_index]), 6),
-                "predictions": prediction.preds.tolist(),
-                "inference_ms": prediction.inference_ms,
-                "cam_ok": cam.image is not None,
-                "cam_ms": cam.generation_ms,
-                "cam_error": cam.error,
-            },
-            ensure_ascii=False,
-        )
+def main():
+    parser = argparse.ArgumentParser(
+        description="Trusted checkpoint smoke test; uses API-identical preprocessing."
     )
+    parser.add_argument("--left", type=Path, required=True)
+    parser.add_argument("--right", type=Path, required=True)
+    parser.add_argument("--models-dir", type=Path)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--model-file")
+    parser.add_argument("--tta-eval-file")
+    parser.add_argument("--no-tta", action="store_true")
+    parser.add_argument("--skip-cam", action="store_true", help="Prediction-only baseline check")
+    args = parser.parse_args()
+    settings = Settings()
+    if args.models_dir:
+        settings.models_dir = args.models_dir
+    if args.model_file:
+        settings.model_file = args.model_file
+    if args.tta_eval_file:
+        settings.tta_eval_file = args.tta_eval_file
+    if args.no_tta:
+        settings.tta = False
+    settings.device = args.device
+    service = InferenceService(settings)
+    prediction = service.predict(args.left, args.right)
+    top_index = max(range(8), key=prediction["probs"].__getitem__)
+    label = prediction["labels"][top_index]
+    cam_ok = False
+    with TemporaryDirectory() as temp:
+        output = Path(temp) / "cam.png"
+        if not args.skip_cam:
+            service.cam(
+                args.left, args.right, label, output, expected_version=prediction["model_version"]
+            )
+            if not output.is_file():
+                raise RuntimeError("CAM not generated")
+            cam_ok = True
+    print(json.dumps({**prediction, "top_label": label, "cam_ok": cam_ok}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,42 @@
+{
+  "name": "retinascope-web",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "preview": "vite preview --host 127.0.0.1",
+    "test:e2e": "node scripts/e2e.mjs",
+    "format": "prettier --write src tests scripts *.ts *.json index.html",
+    "format:check": "prettier --check src tests scripts *.ts *.json index.html",
+    "test:e2e:model": "RETINASCOPE_E2E_REAL_MODEL=1 node scripts/e2e.mjs",
+    "test:runner": "node --test scripts/e2e.test.mjs"
+  },
+  "dependencies": {
+    "d3-force": "^3.0.0",
+    "dompurify": "3.5.1",
+    "marked": "15.0.12",
+    "pinia": "3.0.3",
+    "vue": "3.5.47",
+    "vue-router": "4.5.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/d3-force": "^3.0.10",
+    "@types/node": "22.15.30",
+    "@vitejs/plugin-vue": "5.2.4",
+    "@vue/test-utils": "2.4.11",
+    "jsdom": "26.1.0",
+    "prettier": "^3.5.3",
+    "typescript": "5.8.3",
+    "vite": "6.4.6",
+    "vitest": "4.1.12",
+    "vue-tsc": "3.4.1"
+  },
+  "engines": {
+    "node": ">=22.12.0 <23 || >=24"
+  }
+}

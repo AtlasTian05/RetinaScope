@@ -1,6 +1,6 @@
 import unittest
 
-from app import GRAPH_EDGES, GRAPH_NODES
+from backend.app.domain import GRAPH_EDGES, GRAPH_NODES
 from utils.model import LABELS
 
 

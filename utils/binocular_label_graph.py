@@ -497,11 +497,13 @@ def compute_distribution_balanced_weights(df: pd.DataFrame, beta: float = 0.9999
 
 
 def load_experiment_checkpoint(path: str | Path, device: str | torch.device = "cpu"):
-    ckpt = torch.load(path, map_location=device, weights_only=False)
+    ckpt = torch.load(path, map_location=device, weights_only=True)
+    if ckpt.get("labels") != LABELS:
+        raise ValueError("Checkpoint label order must be N/D/G/C/A/H/M/O")
     config = ExperimentConfig(**ckpt["config"])
     label_graph = torch.tensor(ckpt.get("label_graph", np.eye(len(LABELS))), dtype=torch.float32)
     model = build_model(config, label_graph=label_graph, pretrained=False).to(device)
-    model.load_state_dict(ckpt["state_dict"], strict=False)
+    model.load_state_dict(ckpt["state_dict"], strict=True)
     model.eval()
     thresholds = np.array(ckpt.get("thresholds", [0.5] * len(LABELS)), dtype=np.float32)
     return model, thresholds, ckpt

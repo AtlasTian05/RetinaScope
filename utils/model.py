@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from functools import lru_cache
 import hashlib
 import json
 import os
-from pathlib import Path
 import time
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -15,18 +15,11 @@ from torchvision import transforms
 
 from utils.binocular_label_graph import load_experiment_checkpoint
 
-
-try:
-    torch.classes.__path__ = []
-except Exception:
-    pass
-
-
 LABELS = ["N", "D", "G", "C", "A", "H", "M", "O"]
 IMG_SIZE = (512, 512)
-MODEL_FILENAME = os.getenv("RETINASCOPE_MODEL_FILE", "best_swin_tiny_linear_asl.pth")
+MODEL_FILENAME = os.getenv("RETINASCOPE_MODEL_FILE", "best_swin_tiny_linear_asl_cb.pth")
 ENABLE_TTA = os.getenv("RETINASCOPE_ENABLE_TTA", "1").strip() == "1"
-TTA_EVAL_FILENAME = os.getenv("RETINASCOPE_TTA_EVAL_FILE", "eval_swin_tiny_linear_asl_tta.json")
+TTA_EVAL_FILENAME = os.getenv("RETINASCOPE_TTA_EVAL_FILE", "eval_swin_tiny_cb_asl_tta.json")
 IMG_TF = transforms.Compose(
     [
         transforms.Resize(IMG_SIZE),
@@ -56,24 +49,30 @@ class CamResult:
 
 
 def _resolve_model_path(models_dir: str | Path) -> Path:
-    models_dir = Path(models_dir)
-    preferred = models_dir / MODEL_FILENAME
-    if preferred.exists():
-        return preferred
-    candidates = sorted(models_dir.glob("best_swin*_asl.pth"))
-    return candidates[0] if candidates else preferred
+    # Never fall back to an unrelated weight when the configured baseline is absent.
+    return Path(models_dir) / MODEL_FILENAME
 
 
 def _resolve_tta_eval_path(models_dir: str | Path) -> Path:
     return Path(models_dir) / TTA_EVAL_FILENAME
 
 
+@lru_cache(maxsize=16)
+def _artifact_digest(path: str, signature: tuple[int, ...]) -> str:
+    del signature  # File identity/stat data only invalidates this content-hash cache.
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _file_fingerprint(path: Path) -> str:
     if not path.exists():
         return "missing"
     stat = path.stat()
-    raw = f"{path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    signature = (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino)
+    return _artifact_digest(str(path.resolve()), signature)
 
 
 def get_model_fingerprint(models_dir: str | Path) -> str:
@@ -89,7 +88,15 @@ def _load_multilabel_model(models_dir: str, device: str, fingerprint: str):
     ckpt_path = _resolve_model_path(models_dir)
     if not ckpt_path.exists():
         raise FileNotFoundError(f"Checkpoint file not found: {ckpt_path}")
-    return load_experiment_checkpoint(ckpt_path, device=device)
+    model, thresholds, metadata = load_experiment_checkpoint(ckpt_path, device=device)
+    config = metadata.get("config", {})
+    if (
+        config.get("input_mode", "merged") != "merged"
+        or config.get("img_size", 512) != 512
+        or config.get("num_classes", 8) != 8
+    ):
+        raise ValueError("Checkpoint requires a different input pipeline")
+    return model, thresholds, metadata
 
 
 @lru_cache(maxsize=8)
@@ -101,9 +108,12 @@ def _load_threshold_override(models_dir: str, fingerprint: str) -> np.ndarray | 
     try:
         data = json.loads(eval_path.read_text(encoding="utf-8"))
         thresholds = data["calibrated_threshold_metrics"]["thresholds"]
-        return np.array([float(thresholds[label]) for label in LABELS], dtype=np.float32)
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-        return None
+        values = np.array([float(thresholds[label]) for label in LABELS], dtype=np.float32)
+        if not np.isfinite(values).all() or ((values < 0) | (values > 1)).any():
+            raise ValueError("Invalid calibrated thresholds")
+        return values
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError("Invalid calibration file") from exc
 
 
 def _normalise_device(device: str) -> str:
@@ -122,8 +132,13 @@ def _predict_logits(model: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
 def _apply_thresholds(probs: np.ndarray, thresholds: np.ndarray) -> np.ndarray:
     thresholds = np.asarray(thresholds, dtype=np.float32)
     if thresholds.shape != (len(LABELS),):
-        thresholds = np.full(len(LABELS), 0.5, dtype=np.float32)
-    preds = (np.asarray(probs, dtype=np.float32) >= thresholds).astype(int)
+        raise ValueError("Expected eight thresholds")
+    if not np.isfinite(thresholds).all() or ((thresholds < 0) | (thresholds > 1)).any():
+        raise ValueError("Invalid thresholds")
+    probabilities = np.asarray(probs, dtype=np.float32)
+    if probabilities.shape != (len(LABELS),) or not np.isfinite(probabilities).all():
+        raise ValueError("Invalid model scores")
+    preds = (probabilities >= thresholds).astype(int)
     if preds[1:].any():
         preds[0] = 0
     elif preds[0] == 0:
@@ -131,13 +146,17 @@ def _apply_thresholds(probs: np.ndarray, thresholds: np.ndarray) -> np.ndarray:
     return preds
 
 
-def predict_scores(image: Image.Image, models_dir: str | Path, device: str = "cpu") -> PredictionResult:
+def predict_scores(
+    image: Image.Image, models_dir: str | Path, device: str = "cpu"
+) -> PredictionResult:
     device = _normalise_device(device)
     models_dir = str(Path(models_dir).resolve())
     fingerprint = get_model_fingerprint(models_dir)
     image = image.convert("RGB")
     x = IMG_TF(image).unsqueeze(0).to(device)
-    model, checkpoint_thresholds, _metadata = _load_multilabel_model(models_dir, device, fingerprint)
+    model, checkpoint_thresholds, _metadata = _load_multilabel_model(
+        models_dir, device, fingerprint
+    )
 
     started = time.perf_counter()
     with torch.inference_mode():
@@ -145,11 +164,11 @@ def predict_scores(image: Image.Image, models_dir: str | Path, device: str = "cp
     inference_ms = (time.perf_counter() - started) * 1000.0
 
     probs = torch.sigmoid(logits).detach().cpu().numpy()[0].astype(np.float32)
-    thresholds = _load_threshold_override(models_dir, fingerprint)
+    thresholds = _load_threshold_override(models_dir, fingerprint) if ENABLE_TTA else None
     if thresholds is None:
         thresholds = np.asarray(checkpoint_thresholds, dtype=np.float32)
     if thresholds.shape != (len(LABELS),):
-        thresholds = np.full(len(LABELS), 0.5, dtype=np.float32)
+        raise ValueError("Expected eight thresholds")
     preds = _apply_thresholds(probs, thresholds)
     return PredictionResult(
         probs=probs,
@@ -179,7 +198,9 @@ def generate_cam(
     device: str = "cpu",
 ) -> CamResult:
     if label not in LABELS:
-        return CamResult(label=label, image=None, error=f"Unknown label: {label}", generation_ms=0.0)
+        return CamResult(
+            label=label, image=None, error=f"Unknown label: {label}", generation_ms=0.0
+        )
 
     device = _normalise_device(device)
     models_dir = str(Path(models_dir).resolve())
@@ -227,7 +248,12 @@ def generate_cam(
         return CamResult(label=label, image=output, error="", generation_ms=round(elapsed, 1))
     except Exception as exc:
         elapsed = (time.perf_counter() - started) * 1000.0
-        return CamResult(label=label, image=None, error=f"Swin Grad-CAM 生成失败：{exc}", generation_ms=round(elapsed, 1))
+        return CamResult(
+            label=label,
+            image=None,
+            error=f"Swin Grad-CAM 生成失败：{exc}",
+            generation_ms=round(elapsed, 1),
+        )
     finally:
         if handle is not None:
             handle.remove()

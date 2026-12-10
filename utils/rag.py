@@ -14,7 +14,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List
 
-
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[1] / "knowledge"
 CHUNK_SIZE = 700
 CHUNK_OVERLAP = 120
@@ -89,9 +88,9 @@ def _chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP)
 
 
 @lru_cache(maxsize=1)
-def _load_chunks() -> List[Dict[str, object]]:
+def _load_chunks(directory: str = str(KNOWLEDGE_DIR)) -> List[Dict[str, object]]:
     chunks: List[Dict[str, object]] = []
-    for md_file in sorted(KNOWLEDGE_DIR.glob("*.md")):
+    for md_file in sorted(Path(directory).glob("*.md")):
         try:
             text = md_file.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -121,9 +120,10 @@ def retrieve(
     *,
     unique_sources: bool = True,
     min_score: float = 0.75,
+    knowledge_dir: Path | None = None,
 ) -> List[Dict[str, object]]:
     """Return ranked local evidence with optional source diversification."""
-    chunks = _load_chunks()
+    chunks = _load_chunks(str(knowledge_dir or KNOWLEDGE_DIR))
     query_tokens = _expand_query(query)
     if not chunks or not query_tokens:
         return []
