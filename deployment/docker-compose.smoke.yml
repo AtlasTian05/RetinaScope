@@ -1,0 +1,25 @@
+# Disposable CI-only deployment. No .env, private weights, data or shared volumes.
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+      target: backend-lite
+    environment:
+      RETINASCOPE_ALLOWED_HOSTS: '["127.0.0.1","localhost","backend"]'
+      ALLOWED_ORIGINS: '["http://127.0.0.1:8080"]'
+      RETINASCOPE_API_KEY: ''
+      DEEPSEEK_API_KEY: ''
+      HF_HUB_OFFLINE: '1'
+      LANGSMITH_TRACING: 'false'
+    security_opt: [no-new-privileges:true]
+  frontend:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+      target: frontend
+    ports: ['127.0.0.1:8080:8080']
+    depends_on:
+      backend:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
