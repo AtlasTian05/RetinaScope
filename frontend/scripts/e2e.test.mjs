@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 test("runner refuses an unrelated API before starting browser tests or writing data", async () => {
   const requests = [];
@@ -54,6 +55,7 @@ test("interruption stops the owned Vite process without stopping an external ver
         ...process.env,
         RETINASCOPE_E2E_API: `http://127.0.0.1:${server.address().port}`,
         RETINASCOPE_E2E_TOKEN: "owned-test",
+        FORCE_COLOR: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -65,7 +67,9 @@ test("interruption stops the owned Vite process without stopping an external ver
   try {
     child.stdout.on("data", (data) => {
       output += data;
-      const match = output.match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)\//);
+      const match = stripVTControlCharacters(output).match(
+        /Local:\s+(http:\/\/127\.0\.0\.1:\d+)\//,
+      );
       if (match && !interrupted) {
         address = match[1];
         interrupted = true;
