@@ -2,7 +2,9 @@
 
 **从双眼影像，到可追溯的分析、复核与检索咨询。**
 
-Vue 3 / TypeScript + FastAPI 的眼底影像研究工作台，将本地 baseline 推理、Grad-CAM、医学关系图谱与 DeepSeek 检索增强咨询接入同一病例流程。重点是 AI 能力的可靠集成与可复现交付，而非未经验证的诊断效果。
+基于 **Vue 3 / TypeScript + FastAPI** 的眼底影像研究工作台：以病例为中心，集成本地 Swin-Tiny baseline 推理、Grad-CAM、人工复核与医学关系图谱，通过 **LangChain / LangGraph + Chroma + DeepSeek** 实现带引用校验的检索咨询。
+
+项目重点是 AI 应用的端到端集成、可追溯记录和异常恢复，而非模型训练或临床诊断效果；仅供研究与筛查辅助，不能替代医生判断。
 
 [快速启动](#快速启动) · [三分钟演示与面试说明](docs/SHOWCASE.md) · [部署与备份](docs/DEPLOYMENT.md) · [迁移与模型细节](docs/MIGRATION_V2.md)
 
@@ -16,7 +18,7 @@ Vue 3 / TypeScript + FastAPI 的眼底影像研究工作台，将本地 baseline
 - **有边界的 AI 流程**：LangGraph 编排安全路由、检索、生成与引用校验，DeepSeek 仅接收必要文本。无密钥不伪造回答；急症建议可在本地返回。
 - **可恢复的 RAG**：本地嵌入 + Chroma，内容指纹、候选集合校验、manifest 原子切换；集合缺失/块数不符可重建，不可用时明确降级关键词检索。
 - **交互与工程细节**：SVG / d3-force 图谱支持聚焦、逐层展开、指针缩放、键盘和减少动态效果；CAM 请求串行发布并复用已有文件，避免并发产生孤儿文件。
-- **可检查的验证**：离线 Python 回归、Vue 单测、托管式 Playwright 测试及 CI 配置。E2E 使用带身份标记的独立临时实例，不写开发病例库。
+- **可检查的验证**：离线 Python 回归、Vue 单测、托管式 Playwright 测试及 GitHub Actions。E2E 使用带身份标记的独立临时实例，不写开发病例库。
 
 ## 架构与数据流
 
@@ -136,7 +138,7 @@ npm run test:e2e:model
 
 2026-12-10 本地验证：Python **53 passed + 3 subtests**；Vitest **17 passed**；默认 E2E **7 passed / 1 skipped**；真实 baseline 模式 **8 passed**；格式、类型与生产构建通过。另在不含 ML extras 的全新临时环境验证了基础 E2E。清理旧版专用存储/聊天封装及对应旧测试后，保留新版回归；最新边界见 [展示说明](docs/SHOWCASE.md#验证记录与边界)。
 
-生产依赖审计 **0 告警**；全依赖剩余 **4 项 moderate 开发工具告警**，不等于安全审计全面通过，详见展示说明。CI 定义见 [.github/workflows/ci.yml](.github/workflows/ci.yml)，远端实际结果请查看仓库 Actions，本地测试通过不等于远端 CI 通过；Docker 本机未实测。
+生产依赖审计 **0 告警**；全依赖剩余 **4 项 moderate 开发工具告警**，不等于安全审计全面通过，详见展示说明。CI 定义见 [.github/workflows/ci.yml](.github/workflows/ci.yml)。提交 `e3c9619` 的 [远端验证记录](https://github.com/AtlasTian05/RetinaScope/actions/runs/48579632610)中，Python、前端/E2E、轻量容器 smoke 三项均通过；此记录不代表后续提交自动通过。Docker 本机未实测，完整 ML 容器和私有权重部署仍未验证。
 
 ## 项目结构与交付
 

@@ -90,13 +90,17 @@
 
 剩余链路是 `@vue/test-utils → js-beautify → glob / editorconfig → minimatch`，用于开发测试与 HTML 格式化，不进入 Vite 生产应用。告警涉及 glob 匹配放大、ignore 规则和转义边界；仍不应在测试工具中处理任意不可信大规模路径输入。当前上游依赖范围内无法完整消除，未用 `audit fix --force` 或跨大版本 override 掩盖问题。保持锁文件，跟进上游补丁；生产零告警与全依赖 high/critical 门禁分别检查。
 
+### 远端验证
+
+提交 `e3c9619` 的 [GitHub Actions](https://github.com/AtlasTian05/RetinaScope/actions/runs/48579632610) 已实际通过 Python、前端/E2E 与轻量容器 smoke 三项作业。轻量容器验证包含 8080 反代、基础 API 与无权重边界；不等于完整 ML 容器或临床能力验证，后续提交仍以各自 Actions 结果为准。
+
 ### 尚未验证
 
 - **真实 DeepSeek 账号/付费调用**：没有自动消费额度；云端完整浏览器流程使用仅测试内的假响应，不能当实际服务质量证据。
 - **真实嵌入模型语义质量**：Chroma 集成使用确定性合成向量；没有下载真实嵌入模型做检索评价。
 - **医学精度、跨设备泛化、临床有效性、CUDA 和负载性能**：没有对应测评，不提供数值。
-- **Docker**：已提供完整及轻量目标、8080 反代 smoke 配置；本机无 Docker，未实际构建启动。
-- **远端 CI/公开部署**：工作流随 v2 源码提供，远端结果以仓库 Actions 为准；未提供公共在线演示，不将本地验证等同于远端 CI 通过。
+- **完整 ML Docker**：本机无 Docker，未在本机构建；远端仅验证轻量容器，未验证携带私有 baseline 权重的完整目标。
+- **公开部署**：未提供公共在线演示；远端 CI 通过不等于已完成公开部署。
 
 CI 的完整 Python 作业安装 `dev + inference + rag`，因为既有测试导入 torch；Linux 锁定 ML 依赖较重，可能包含 CUDA 运行库，虽然运行默认 CPU。前端/E2E 与轻量容器作业无需这些 ML extras。安装依赖需要网络，应用测试不下载权重/嵌入模型，不使用仓库 secrets。
 
